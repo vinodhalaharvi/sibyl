@@ -8,6 +8,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/vinodhalaharvi/sibyl/agent"
+	algoactivities "github.com/vinodhalaharvi/sibyl/algo/activities"
 	"github.com/vinodhalaharvi/sibyl/plan"
 	"github.com/vinodhalaharvi/weft/weft"
 )
@@ -81,4 +82,8 @@ func RegisterWithOptions(w worker.Worker, complete agent.CompleteFunc, opts Opti
 	// The generic plan workflow and its no-vendor builtin, Echo, which the
 	// AgentScript translator targets first.
 	plan.Register(w)
+
+	// Algorithm activities (graph coloring, knapsack, interval
+	// scheduling, edit distance) that plans can name as nodes.
+	algoactivities.Register(w)
 }

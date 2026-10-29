@@ -35,6 +35,12 @@ sibyl/
 ├── plan/                     package plan — a serializable DAG of named activities
 │   ├── plan.go               Plan, Node, Options, Validate, Layers
 │   └── workflow.go           Workflow (runs any Plan), Echo, Register, Submit
+├── algo/                     algorithms for applications; dp and graph are stdlib-only
+│   ├── dp/                   dynamic programming: Memo, Knapsack, MinCoins, CoinWays,
+│   │                         LCS, EditDistance, LIS, MaxSubarray, WeightedIntervals
+│   ├── graph/                Graph type + coloring: Greedy, WelshPowell, DSatur,
+│   │                         Bipartite, Exact (branch and bound), Validate, Classes
+│   └── activities/           the above as plan activities (ColorGraph, Knapsack, ...)
 ├── worker/
 │   └── worker.go             Register() helper to wire Sibyl onto a Temporal worker
 ├── cmd/
@@ -284,6 +290,71 @@ run, err := plan.Submit(ctx, c, p, client.StartWorkflowOptions{
   returns where it put it.
 - The agent package's `Plan`, `PlanWorkflow`, `SubmitPlan`, `Echo` and
   friends are aliases of these, so existing callers keep working.
+
+## Algorithms: dynamic programming and graph coloring
+
+Package `algo` is a foundation for applications built on Sibyl. `algo/dp`
+and `algo/graph` import only the standard library, so any program can use
+them. They are pure and deterministic: ties are broken by documented rules,
+never by map order. That makes them safe inside workflow code as well as in
+activities.
+
+**Dynamic programming** (`algo/dp`, generic over element and number types):
+
+| Function | Solves | Time |
+|---|---|---|
+| `Memo` | memoizes any recurrence you write | per subproblem |
+| `Knapsack` | 0/1 knapsack, returns chosen items | O(n·capacity) |
+| `MinCoins`, `CoinWays` | fewest coins / number of ways to make an amount | O(coins·amount) |
+| `LCS` | longest common subsequence | O(n·m) |
+| `EditDistance`, `Levenshtein` | edit distance + a shortest edit script | O(n·m) |
+| `LIS` | longest strictly increasing subsequence | O(n log n) |
+| `MaxSubarray` | maximum-sum contiguous run (Kadane) | O(n) |
+| `WeightedIntervals` | most valuable set of non-overlapping jobs | O(n log n) |
+
+```go
+fib := dp.Memo(func(rec func(int) int, n int) int {
+    if n < 2 { return n }
+    return rec(n-1) + rec(n-2)
+})
+best, items, _ := dp.Knapsack([]int{1, 3, 4, 5}, []int{1, 4, 5, 7}, 7) // 9, [1 2]
+```
+
+**Graph coloring** (`algo/graph`). An edge means "these two conflict", so
+each color class is a batch of things that can happen together: jobs in
+one time slot, exams in one period, plan nodes sharing one machine.
+Finding the fewest colors is NP-hard, so the package offers a range of
+algorithms:
+
+| Algorithm | Guarantee |
+|---|---|
+| `Greedy(g, order)` | at most max-degree + 1 colors; quality depends on order |
+| `WelshPowell(g)` | greedy by decreasing degree |
+| `DSatur(g)` | best heuristic; optimal on bipartite graphs, cycles and wheels |
+| `Bipartite(g)` | two colors, or proof that two are not enough, in linear time |
+| `Exact(ctx, g)` | minimum coloring by branch and bound; honors ctx deadlines |
+
+```go
+g, _ := graph.FromEdges([][2]string{{"build", "test"}, {"build", "lint"}, {"deploy", "test"}}, "docs")
+c, _ := graph.Exact(ctx, g)
+c.NumColors() // 2
+c.Classes()   // [[build deploy docs] [lint test]]
+```
+
+**As plan nodes** (`algo/activities`). `ColorGraph`, `Knapsack`,
+`ScheduleIntervals` and `EditDistance` take a JSON request (the node's
+first arg, or its single upstream output) and return a JSON result. The
+bundled worker registers them, so a plan can name them directly:
+
+```go
+plan.Node{ID: "slots", Activity: "ColorGraph",
+    Args: []string{`{"edges":[["build","test"],["build","lint"]],"algorithm":"exact","timeoutMs":2000}`}}
+// -> {"algorithm":"exact","colors":{...},"numColors":2,"classes":[["build"],["lint","test"]],"optimal":true}
+```
+
+A malformed request fails with the non-retryable `InvalidInput` error type.
+`exact` with `timeoutMs` falls back to DSatur (`"optimal": false`) rather
+than failing when the search runs long.
 
 ## Testing strategy
 
