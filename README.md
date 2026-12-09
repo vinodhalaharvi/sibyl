@@ -82,6 +82,11 @@ go run ./cmd/worker -llm claude-code
 go run ./cmd/worker -llm scripted
 ```
 
+All `cmd/*` binaries load client options via `go.temporal.io/sdk/contrib/envconfig`
+(defaulting to `localhost:7233`, namespace `default`). Set `TEMPORAL_ADDRESS`,
+`TEMPORAL_NAMESPACE`, `TEMPORAL_API_KEY`, and `TEMPORAL_TLS=true` (or `TEMPORAL_PROFILE`)
+to target a remote cluster.
+
 ## The CompleteFunc seam
 
 The LLM boundary is a **function type**, not an interface:

@@ -40,6 +40,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/contrib/envconfig"
 	"go.temporal.io/sdk/worker"
 
 	"github.com/vinodhalaharvi/sibyl/agent"
@@ -129,7 +130,7 @@ func main() {
 	}
 	complete := agent.Chain(rawComplete, mws...)
 
-	c, err := client.Dial(client.Options{})
+	c, err := client.Dial(clientOptions())
 	if err != nil {
 		log.Fatalln("unable to create Temporal client:", err)
 	}
@@ -170,6 +171,10 @@ func main() {
 	if runErr != nil {
 		log.Fatalln("worker stopped with error:", runErr)
 	}
+}
+
+func clientOptions() client.Options {
+	return envconfig.MustLoadDefaultClientOptions()
 }
 
 // serveMetrics starts a tiny HTTP server exposing /metrics. Runs in a

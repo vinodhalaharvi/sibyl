@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/contrib/envconfig"
 
 	"github.com/vinodhalaharvi/sibyl/agent"
 )
@@ -22,7 +23,7 @@ func main() {
 	)
 	flag.Parse()
 
-	c, err := client.Dial(client.Options{})
+	c, err := client.Dial(envconfig.MustLoadDefaultClientOptions())
 	if err != nil {
 		log.Fatalln("unable to create Temporal client:", err)
 	}
