@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -328,10 +329,12 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 func pickBackend(name, model string) (agent.CompleteFunc, error) {
 	switch name {
 	case "scripted":
-		s := &agent.ScriptedLLM{Cycle: true, Responses: []string{
-			"Static demo response from scripted backend.",
-		}}
-		return s.Complete, nil
+		return func(_ context.Context, system, _ string) (string, error) {
+			if strings.Contains(system, "strict critic") {
+				return `{"approved": true, "confidence": 0.92, "feedback": ""}`, nil
+			}
+			return "Static demo response from scripted backend.", nil
+		}, nil
 	case "anthropic":
 		cfg := agent.AnthropicConfig{Model: model}
 		c, err := agent.NewAnthropicClient(cfg)
