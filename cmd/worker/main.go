@@ -36,10 +36,12 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/contrib/envconfig"
 	"go.temporal.io/sdk/worker"
 
 	"github.com/vinodhalaharvi/sibyl/agent"
@@ -129,7 +131,7 @@ func main() {
 	}
 	complete := agent.Chain(rawComplete, mws...)
 
-	c, err := client.Dial(client.Options{})
+	c, err := client.Dial(clientOptions())
 	if err != nil {
 		log.Fatalln("unable to create Temporal client:", err)
 	}
@@ -170,6 +172,10 @@ func main() {
 	if runErr != nil {
 		log.Fatalln("worker stopped with error:", runErr)
 	}
+}
+
+func clientOptions() client.Options {
+	return envconfig.MustLoadDefaultClientOptions()
 }
 
 // serveMetrics starts a tiny HTTP server exposing /metrics. Runs in a
@@ -216,18 +222,10 @@ func (e *cacheError) Error() string {
 func pickBackend(name, model string) (agent.CompleteFunc, error) {
 	switch name {
 	case "scripted":
-		// Deterministic two-round converge. Same data every question; useful
-		// for verifying the Temporal plumbing without any API calls.
-		s := &agent.ScriptedLLM{
-			Cycle: true,
-			Responses: []string{
-				"Paris is the capital of France.",
-				`{"approved": false, "confidence": 0.4, "feedback": "Answer is correct but too terse. Add a sentence about why Paris is significant."}`,
-				"Paris is the capital of France. It has been the political, cultural, and economic center of the country for over a thousand years.",
-				`{"approved": true, "confidence": 0.92, "feedback": ""}`,
-			},
-		}
-		return s.Complete, nil
+		// Deterministic two-round converge. Routes by prompt rather than a
+		// shared response index so concurrent child workflows (SupervisorWorkflow)
+		// never cross researcher replies into critic calls.
+		return scriptedComplete, nil
 
 	case "anthropic":
 		cfg := agent.AnthropicConfig{Model: model}
@@ -245,6 +243,19 @@ func pickBackend(name, model string) (agent.CompleteFunc, error) {
 	default:
 		return nil, &backendError{name: name}
 	}
+}
+
+func scriptedComplete(_ context.Context, system, user string) (string, error) {
+	if strings.Contains(system, "strict critic") {
+		if strings.Contains(user, "(round 1):") {
+			return `{"approved": false, "confidence": 0.4, "feedback": "Answer is correct but too terse. Add a sentence about why Paris is significant."}`, nil
+		}
+		return `{"approved": true, "confidence": 0.92, "feedback": ""}`, nil
+	}
+	if strings.Contains(user, "Critic feedback to address:") {
+		return "Paris is the capital of France. It has been the political, cultural, and economic center of the country for over a thousand years.", nil
+	}
+	return "Paris is the capital of France.", nil
 }
 
 // pickStream returns the streaming completion function for the named

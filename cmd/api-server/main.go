@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -38,6 +39,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/contrib/envconfig"
 	"go.temporal.io/sdk/worker"
 
 	"github.com/vinodhalaharvi/sibyl/agent"
@@ -106,7 +108,7 @@ func main() {
 	complete := agent.Chain(rawComplete, mws...)
 
 	// Temporal client + worker, in-process so the broker is shared.
-	tc, err := client.Dial(client.Options{})
+	tc, err := client.Dial(envconfig.MustLoadDefaultClientOptions())
 	if err != nil {
 		log.Fatalln("Temporal client dial failed:", err)
 	}
@@ -327,10 +329,12 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 func pickBackend(name, model string) (agent.CompleteFunc, error) {
 	switch name {
 	case "scripted":
-		s := &agent.ScriptedLLM{Cycle: true, Responses: []string{
-			"Static demo response from scripted backend.",
-		}}
-		return s.Complete, nil
+		return func(_ context.Context, system, _ string) (string, error) {
+			if strings.Contains(system, "strict critic") {
+				return `{"approved": true, "confidence": 0.92, "feedback": ""}`, nil
+			}
+			return "Static demo response from scripted backend.", nil
+		}, nil
 	case "anthropic":
 		cfg := agent.AnthropicConfig{Model: model}
 		c, err := agent.NewAnthropicClient(cfg)
